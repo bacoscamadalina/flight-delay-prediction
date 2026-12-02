@@ -31,7 +31,7 @@ The dataset is imbalanced, so accuracy alone is not enough to evaluate model per
 
 ## 🔍 Exploratory Data Analysis
 
-I explored the dataset to understand missing values, potential data leakage, and the relationship between flight characteristics and departure delays.
+I explored missing values, potential data leakage, and the relationship between flight characteristics and departure delays.
 
 ### Key Findings
 
@@ -82,7 +82,7 @@ This allows the model to learn from historical data and be evaluated on a later 
 
 ### Feature Engineering
 
-I validated scheduled departure and arrival times, converted HHMM values into minutes since midnight, and applied cyclical encoding using a 1,440-minute cycle.
+I converted scheduled departure and arrival times from HHMM into minutes since midnight and applied cyclical encoding using a 1,440-minute cycle.
 
 The original time columns were replaced with:
 
@@ -101,7 +101,7 @@ This preserves the cyclical nature of time without losing minute-level informati
 | Numerical | DISTANCE | StandardScaler |
 | Cyclical | Departure and arrival sine/cosine features | Passthrough |
 
-I fitted the encoder and scaler exclusively on training data and reused the learned parameters to transform the validation set.
+I fitted the encoder and scaler exclusively on training data to prevent data leakage.
 
 Using `ColumnTransformer`, I combined all transformations into a single representation containing **684 features**.
 
@@ -112,7 +112,7 @@ Using `ColumnTransformer`, I combined all transformations into a single represen
 
 ## 🤖 Baseline Model — Logistic Regression
 
-I chose Logistic Regression as my first model because it is relatively simple, interpretable, and provides a reference for future experiments.
+I chose Logistic Regression as my first model because it is simple, interpretable, and provides a reference for future experiments.
 
 I combined the ColumnTransformer and classifier into a Scikit-learn Pipeline.
 
@@ -138,17 +138,15 @@ Using the default classification threshold of 0.5:
 | Recall | 0.40% |
 | F1-score | 0.0078 |
 
-Although the accuracy was high, the model detected only **54 out of 13,609 delayed flights**.
+Despite its high accuracy, the model detected only **54 out of 13,609 delayed flights**.
 
-A simple majority-class baseline would achieve approximately 88.54% accuracy, showing why accuracy can be misleading in imbalanced classification problems.
+A majority-class baseline would achieve 88.54% accuracy, showing why accuracy can be misleading in imbalanced classification problems.
 
 ## 📈 Classification Threshold Analysis
 
 Before changing the model, I wanted to understand whether the default classification threshold was contributing to the low recall.
 
-I analyzed the predicted probabilities and found that most values were below 0.5. The median predicted probability was approximately 0.195.
-
-I tested classification thresholds from 0.05 to 0.50 without retraining the model.
+I analyzed the predicted probability distribution and tested thresholds from 0.05 to 0.50 without retraining the model.
 
 ### Threshold Comparison
 
@@ -160,6 +158,9 @@ I tested classification thresholds from 0.05 to 0.50 without retraining the mode
 | **0.20** | **54.18%** | **14.18%** | **59.34%** | **0.2288** |
 | 0.25 | 67.34% | 15.26% | 40.66% | 0.2220 |
 | 0.30 | 76.87% | 16.24% | 24.51% | 0.1954 |
+| 0.35 | 83.03% | 17.65% | 13.12% | 0.1505 |
+| 0.40 | 86.58% | 19.54% | 5.49% | 0.0857 |
+| 0.45 | 88.00% | 20.26% | 1.62% | 0.0299 |
 | 0.50 | 88.41% | 20.85% | 0.40% | 0.0078 |
 
 The best tested threshold was **0.20**, based on the validation F1-score.
@@ -173,11 +174,39 @@ The best tested threshold was **0.20**, based on the validation F1-score.
 | False Negatives | 13,555 | 5,534 |
 | True Positives | 54 | 8,075 |
 
-Reducing the threshold improved recall and F1-score significantly, but also generated many more false positives.
+Reducing the threshold improved recall and F1-score but also generated many more false positives.
 
-I visualized the predicted probability distribution and compared the evaluation metrics across different thresholds to better understand the precision-recall trade-off.
+I visualized the evaluation metrics across different thresholds to better understand the precision-recall trade-off.
 
-The results suggest that threshold adjustment alone is not enough to achieve reliable predictions.
+## ROC and Precision-Recall Analysis
+
+To evaluate the model independently of a fixed classification threshold, I generated the ROC and Precision-Recall curves.
+
+| Metric | Logistic Regression | Random baseline |
+|---|---:|---:|
+| ROC-AUC | 0.5862 | 0.5000 |
+| Average Precision | 0.1501 | 0.1146 |
+
+Both metrics show that the model performs better than random predictions, but its ability to distinguish delayed from non-delayed flights remains limited.
+
+This helped me understand that threshold adjustment alone is not enough and that further model and feature improvements are needed.
+
+## ⚖️ Handling Class Imbalance
+
+My next experiment focuses on class weighting during training.
+
+I calculated the balanced class weights using the training class distribution.
+
+| Class | Observations | Individual weight | Total weight |
+|---|---:|---:|---:|
+| Not delayed (0) | 322,839 | 0.6267 | 202,331 |
+| Delayed (1) | 81,823 | 2.4728 | 202,331 |
+
+Each delayed flight receives approximately four times the weight of a non-delayed flight, while the total weight assigned to each class remains equal.
+
+Unlike threshold tuning, class weighting changes the training process without adding or removing observations.
+
+The next step is to train a separate Logistic Regression model using `class_weight="balanced"` and compare its performance with the baseline.
 
 ## 🛠️ Technologies
 
@@ -216,11 +245,18 @@ flight-delay-prediction/
 - [x] Predicted probability analysis
 - [x] Classification threshold tuning
 - [x] Threshold performance visualization
-- [ ] ROC-AUC and Precision-Recall analysis
+- [x] ROC Curve and ROC-AUC
+- [x] Precision-Recall Curve
+- [x] Average Precision
+- [x] Balanced class weight calculation
+- [x] Class weight verification
+- [ ] Balanced Logistic Regression
 - [ ] Class imbalance experiments
+- [ ] Additional feature engineering
 - [ ] Model comparison
 - [ ] Hyperparameter tuning
-- [ ] Final test set evaluation
+- [ ] Final model selection
+- [ ] Independent test set evaluation
 
 ## Running the Notebook
 
@@ -242,9 +278,7 @@ jupyter notebook 01_data_exploration.ipynb
 
 ## What's Next?
 
-My next step is to evaluate the model using ROC-AUC and Precision-Recall metrics to better understand its ability to distinguish delayed from non-delayed flights.
-
-I also want to experiment with class weighting, additional features, and more complex classification models.
+I want to evaluate the effect of balanced class weights, explore additional features, and compare different classification models.
 
 Since the exploratory analysis covered the entire January dataset and the validation set was used for threshold selection, I plan to evaluate the final model on an independent future period.
 
