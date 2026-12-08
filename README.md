@@ -7,7 +7,7 @@ I'm building a machine learning model to predict whether a flight will depart at
 
 With my background in Aerospace Engineering and my interest in Data Science and Machine Learning, I wanted to work on a project that combines both fields.
 
-My goal is to understand the factors associated with flight delays and build a complete machine learning workflow, from data exploration to model evaluation.
+My goal is to understand the factors associated with flight delays and build a complete machine learning workflow.
 
 ## 📊 Dataset
 
@@ -16,18 +16,18 @@ I'm using historical U.S. flight data from January 2025, provided by the [Bureau
 - Original dataset: 539,747 flights and 15 columns
 - Cleaned dataset: 523,435 flights
 - Target variable: `DEP_DEL15`
-- Prediction type: Binary Classification
+- Problem type: Binary Classification
 
 | Class | Flights | Percentage |
 |---|---:|---:|
 | Not delayed | 428,003 | 81.77% |
 | Delayed | 95,432 | 18.23% |
 
-I excluded cancelled flights, missing target values, and features that would not be available at prediction time to reduce the risk of data leakage.
+I excluded cancelled flights, observations with missing target values, and features that would not be available at prediction time.
 
 ## 🔍 Exploratory Data Analysis
 
-I analyzed missing values, feature distributions, class imbalance, and the relationship between flight characteristics and departure delays.
+I explored missing values, feature distributions, class imbalance, and the relationship between flight characteristics and departure delays.
 
 ### Key Findings
 
@@ -49,8 +49,6 @@ I used a chronological split instead of a random split because flight data is ti
 | Training | January 1–24 | 404,662 | 20.22% |
 | Validation | January 25–31 | 118,773 | 11.46% |
 
-The difference in delay rates between the two periods is also an important consideration when evaluating the models.
-
 ### Feature Transformation
 
 | Features | Transformation |
@@ -61,55 +59,42 @@ The difference in delay rates between the two periods is also an important consi
 
 I used sine and cosine transformations to preserve the cyclical nature of time.
 
-The preprocessing steps were combined using `ColumnTransformer` and integrated into a Scikit-learn Pipeline.
+I combined the feature transformations using `ColumnTransformer` and integrated it into a Scikit-learn Pipeline.
 
-After preprocessing, the initial 9 features were transformed into 684 features.
+All preprocessing parameters were learned from training data only.
+
+The initial preprocessing resulted in 684 encoded features.
 
 ## 🤖 Baseline Model — Logistic Regression
 
 I chose Logistic Regression as my baseline because it is simple, interpretable, and provides a reference for further experiments.
 
-At the default classification threshold of 0.50, the model achieved 88.41% accuracy but detected only 54 out of 13,609 delayed flights.
+At the default threshold of 0.50, the model achieved 88.41% accuracy but detected only 54 out of 13,609 delayed flights.
 
-This showed me why accuracy alone is not a reliable metric for imbalanced classification problems.
+This showed me why accuracy alone can be misleading in imbalanced classification problems.
 
 ### Threshold Tuning
 
-I analyzed the predicted probabilities and tested different classification thresholds without retraining the model.
+I tested different classification thresholds without retraining the model.
 
-The best tested threshold was **0.20**, based on the validation F1-score.
+The best tested threshold was 0.20, increasing the F1-score from 0.0078 to 0.2288.
 
-Reducing the threshold improved recall but also increased the number of false positives.
+However, improving recall also increased the number of false positives.
 
 ## ⚖️ Handling Class Imbalance
 
-I trained a second Logistic Regression model using `class_weight="balanced"`, keeping the same features, preprocessing steps, and remaining hyperparameters.
-
-The calculated class weights were:
+I trained a second Logistic Regression model using `class_weight="balanced"` while keeping the remaining parameters unchanged.
 
 | Class | Weight |
 |---|---:|
 | Not delayed | 0.6267 |
 | Delayed | 2.4728 |
 
-I also tested classification thresholds from 0.05 to 0.95 for the balanced model. The best tested threshold was 0.50.
+After testing thresholds from 0.05 to 0.95, the best tested threshold was 0.50.
 
-### Model Comparison
+Although class weighting improved recall at the default threshold, ROC-AUC and Average Precision remained almost unchanged.
 
-| Metric | Baseline (0.50) | Baseline (0.20) | Balanced (0.50) |
-|---|---:|---:|---:|
-| Accuracy | 88.41% | 54.18% | 54.84% |
-| Precision | 20.85% | 14.18% | 14.23% |
-| Recall | 0.40% | 59.34% | 58.53% |
-| F1-score | 0.0078 | 0.2288 | 0.2290 |
-| ROC-AUC | 0.5862 | 0.5862 | 0.5857 |
-| Average Precision | 0.1501 | 0.1501 | 0.1496 |
-
-### What I Learned
-
-Both threshold tuning and class weighting improved recall and F1-score at their selected operating points. However, class weighting did not meaningfully improve ROC-AUC or Average Precision.
-
-This suggests that further improvements should focus on feature engineering and model selection rather than threshold adjustment alone.
+I decided to focus on feature engineering rather than further threshold adjustments.
 
 ## 🧩 Advanced Feature Engineering
 
@@ -117,20 +102,82 @@ This suggests that further improvements should focus on feature engineering and 
 
 I created a new categorical feature, `ROUTE`, by combining the origin and destination airports.
 
-For example, `JFK` and `LAX` become `JFK_LAX`.
+Example: `JFK` + `LAX` → `JFK_LAX`
 
-The idea is to capture route-specific patterns that may not be learned from the two airports independently.
+The idea was to capture route-specific patterns that the baseline model could not learn directly from the individual airports.
 
-Initial training data analysis:
+### Rare Route Analysis
+
+The training dataset contained 5,644 unique routes, with a highly variable frequency distribution.
 
 | Statistic | Value |
 |---|---:|
-| Unique routes | 5,644 |
-| Most frequent route | HNL_OGG |
-| Maximum route frequency | 759 |
-| Minimum route frequency | 1 |
+| Mean flights per route | 71.70 |
+| Median flights per route | 45 |
+| Standard deviation | 84.87 |
+| Minimum frequency | 1 |
+| Maximum frequency | 759 |
+| Rare routes | 928 |
+| Rare routes percentage | 16.44% |
+| Flights on rare routes | 1.30% |
 
-Since this feature has high cardinality, I'm investigating the distribution of route frequencies before adding it to the model.
+Since a relatively large number of routes represented a small percentage of flights, I decided to group routes with fewer than 10 training observations into an `OTHER` category.
+
+### Rare Category Grouping
+
+I created `ROUTE_GROUPED` using a grouping rule learned exclusively from training data.
+
+| Statistic | Value |
+|---|---:|
+| Categories before grouping | 5,644 |
+| Categories after grouping | 4,717 |
+| Category reduction | 16.42% |
+| Training flights grouped as OTHER | 5,265 |
+| Validation flights grouped as OTHER | 1,153 |
+
+I also identified three previously unseen routes in validation, representing five flights. All were successfully mapped to `OTHER`.
+
+No flight observations were removed.
+
+### Route Model
+
+I trained another Logistic Regression model with `ROUTE_GROUPED`, keeping the original features and hyperparameters unchanged.
+
+The number of encoded features increased from 684 to 5,401.
+
+I also created a reusable `evaluate_thresholds()` function to avoid repeating the same evaluation code for every model.
+
+I checked the function against the original baseline threshold analysis before applying it to the route model.
+
+## 📈 Model Comparison
+
+The following results were obtained on the validation set using the best tested threshold for each model, except for the default baseline.
+
+| Metric | Baseline | Tuned Baseline | Balanced | Route Model |
+|---|---:|---:|---:|---:|
+| Threshold | 0.50 | 0.20 | 0.50 | 0.20 |
+| Accuracy | 88.41% | 54.18% | 54.84% | 55.62% |
+| Precision | 20.85% | 14.18% | 14.23% | 14.66% |
+| Recall | 0.40% | 59.34% | 58.53% | 59.60% |
+| F1-score | 0.0078 | 0.2288 | 0.2290 | **0.2353** |
+| ROC-AUC | 0.5862 | 0.5862 | 0.5857 | **0.5971** |
+| Average Precision | 0.1501 | 0.1501 | 0.1496 | **0.1573** |
+
+### What I Learned
+
+Threshold tuning and class weighting improved recall but did not meaningfully improve class discrimination.
+
+Adding route-specific information improved all three main evaluation metrics compared to the tuned baseline:
+
+- F1-score: +2.84%
+- ROC-AUC: +1.85%
+- Average Precision: +4.79%
+
+These are relative improvements.
+
+Although the improvement is modest, the results suggest that route-specific interactions provide useful predictive information.
+
+I decided to keep `ROUTE_GROUPED` for further experiments.
 
 ## 🛠️ Technologies
 
@@ -157,19 +204,22 @@ Since this feature has high cardinality, I'm investigating the distribution of r
 - [x] Chronological train-validation split
 - [x] Feature engineering and preprocessing
 - [x] Baseline Logistic Regression
-- [x] Classification threshold tuning
+- [x] Threshold tuning
 - [x] ROC and Precision-Recall analysis
-- [x] Balanced class weight calculation
-- [x] Balanced Logistic Regression
-- [x] Balanced model threshold tuning
-- [x] Logistic Regression model comparison
-- [x] Route feature creation
-- [ ] Rare route analysis
-- [ ] Advanced feature engineering
+- [x] Class weighting
+- [x] Balanced model evaluation
+- [x] Route feature engineering
+- [x] Rare category analysis and grouping
+- [x] Unseen category handling
+- [x] Route model training and evaluation
+- [x] Reusable threshold evaluation function
+- [x] Route model threshold tuning
+- [ ] Airline-airport interaction
+- [ ] Additional feature engineering
 - [ ] Advanced models and model comparison
 - [ ] Hyperparameter tuning
-- [ ] Independent test set evaluation
 - [ ] Final model selection
+- [ ] Independent test set evaluation
 
 ## Running the Project
 
@@ -187,8 +237,10 @@ Open the notebook:
 
 ## What's Next?
 
-I'm currently exploring additional features to improve the model's predictive ability. I also plan to experiment with more complex algorithms and evaluate the final model on an independent future dataset.
+My next step is to investigate airline-airport interactions and explore additional features that may improve predictive performance.
 
-Since the exploratory analysis covered the entire January dataset and the validation set was used for model and threshold evaluation, an independent test set is needed to assess generalization.
+I also plan to experiment with more complex algorithms and compare their performance with Logistic Regression.
+
+Since the exploratory analysis covered the entire January dataset and the validation set was used for model and threshold selection, I will evaluate the final model on an independent future dataset.
 
 **Project status: In progress.**
